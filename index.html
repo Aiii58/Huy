@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Life OS Ultra</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --bg: #000000; --card: #1c1c1e; --accent: #32d74b; }
+        body { background-color: var(--bg); color: white; font-family: -apple-system, sans-serif; }
+        .ios-card { background: var(--card); border-radius: 20px; padding: 15px; border: 1px solid #2c2c2e; }
+        .sub-page { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); z-index: 100; transform: translateY(100%); transition: transform 0.4s ease; padding: 20px; overflow-y: auto; }
+        .sub-page.active { transform: translateY(0); }
+        .hour-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+        .hour-btn { background: #2c2c2e; padding: 10px 5px; border-radius: 10px; font-size: 10px; text-align: center; border: 1px solid transparent; }
+        .hour-btn.selected { background: #064e3b; border-color: #32d74b; }
+        input, select { background: #2c2c2e; color: white; border-radius: 10px; padding: 10px; border: none; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <header class="p-6 pt-12 flex justify-between items-center">
+        <h1 class="text-2xl font-bold">Hayat Projem</h1>
+        <input type="date" id="mainDate" class="w-32 text-xs">
+    </header>
+
+    <div class="grid grid-cols-2 gap-4 p-6" id="dashboard"></div>
+
+    <div id="modulePage" class="sub-page">
+        <div class="flex justify-between items-center mb-6">
+            <button onclick="closePage()" class="text-emerald-400 font-bold"><i class="fa-solid fa-xmark text-xl"></i></button>
+            <h2 id="pageTitle" class="text-lg font-bold">DETAY</h2>
+            <button onclick="saveCurrentModule()" class="text-emerald-400 font-bold text-sm">KAYDET</button>
+        </div>
+        <div id="moduleContent" class="space-y-6"></div>
+    </div>
+
+    <script>
+        const categories = [
+            { id: 'kilo', name: 'Kilo Takibi', icon: 'fa-weight-scale' },
+            { id: 'su', name: 'Su Takibi', icon: 'fa-droplet' },
+            { id: 'sessizlik', name: '24s Sessizlik', icon: 'fa-comment-slash' },
+            { id: 'harcama', name: 'Harcama Kaydı', icon: 'fa-wallet' },
+            { id: 'dil', name: 'Dil Gelişimi', icon: 'fa-language' },
+            { id: 'sanat', name: 'Şiir & Sanat', icon: 'fa-pen-nib' },
+            { id: 'diyet', name: 'Çikolata', icon: 'fa-ban' }
+        ];
+
+        let activeId = null;
+        let tempStorage = {}; 
+        const dateInput = document.getElementById('mainDate');
+        dateInput.valueAsDate = new Date();
+
+        function init() {
+            const container = document.getElementById('dashboard');
+            container.innerHTML = '';
+            categories.forEach(cat => {
+                const data = getData(cat.id);
+                const score = calculateScore(cat.id, data);
+                container.innerHTML += `
+                    <div class="ios-card flex flex-col items-center justify-center space-y-2" onclick="openModule('${cat.id}')">
+                        <i class="fa-solid ${cat.icon} text-2xl ${score >= 10 ? 'text-emerald-400' : 'text-zinc-500'}"></i>
+                        <span class="text-xl font-black">${score}/10</span>
+                        <span class="text-[10px] uppercase opacity-50 font-bold">${cat.name}</span>
+                    </div>`;
+            });
+        }
+
+        function calculateScore(id, data) {
+            if (!data) return 0;
+            if (id === 'su') {
+                const count = (data.logs || []).length;
+                return Math.min(10, Math.floor((count / 3) * 10)); // 3 şişe = 10 puan
+            }
+            if (id === 'sessizlik') {
+                const hours = (data.hours || []).length;
+                return Math.min(10, Math.floor((hours / 24) * 10)); // 24 saat = 10 puan
+            }
+            return data.score || 0;
+        }
+
+        function openModule(id) {
+            activeId = id;
+            const data = getData(id);
+            const content = document.getElementById('moduleContent');
+            document.getElementById('pageTitle').innerText = id.toUpperCase();
+            
+            if (id === 'sessizlik') {
+                let gridHtml = '<div class="hour-grid">';
+                for(let i=0; i<24; i++) {
+                    const isSelected = (data.hours || []).includes(i);
+                    gridHtml += `<div class="hour-btn ${isSelected ? 'selected' : ''}" onclick="toggleHour(this, ${i})">${i}:00</div>`;
+                }
+                gridHtml += '</div>';
+                content.innerHTML = `<p class="text-sm opacity-50">Sessizliği sağladığın saatleri seç:</p>${gridHtml}`;
+                tempStorage.hours = data.hours || [];
+            } 
+            else if (id === 'su') {
+                let logHtml = '<div id="suLogs" class="space-y-2">';
+                (data.logs || []).forEach(log => {
+                    logHtml += `<div class="bg-zinc-900 p-3 rounded-xl flex justify-between text-xs"><span>💧 750ml</span> <span>${log.time}</span></div>`;
+                });
+                logHtml += '</div>';
+                content.innerHTML = `
+                    <button onclick="addSuLog()" class="w-full bg-blue-600 p-4 rounded-2xl font-bold">+ 750ml ŞİŞE BİTTİ</button>
+                    <p class="text-xs opacity-50 mt-4 italic text-center">İçtiğin zamanlar otomatik kaydedilir.</p>
+                    ${logHtml}`;
+                tempStorage.logs = data.logs || [];
+            }
+            else if (id === 'kilo') {
+                content.innerHTML = `
+                    <input type="number" id="kiloInput" placeholder="Bugünkü kilonu gir..." value="${data.val || ''}">
+                    <canvas id="kiloChart" class="mt-4"></canvas>
+                    <div id="kiloTable" class="mt-4 space-y-1"></div>`;
+                renderKiloAnalysis();
+            }
+            else if (id === 'harcama') {
+                let hHtml = '<div id="hList" class="space-y-2">';
+                (data.items || []).forEach(h => {
+                    hHtml += `<div class="bg-zinc-900 p-3 rounded-xl text-xs flex justify-between"><span>${h.note}</span><span class="font-bold">${h.price} TL</span><span class="opacity-50">${h.time}</span></div>`;
+                });
+                hHtml += '</div>';
+                content.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="text" id="hNote" placeholder="Ne için?">
+                        <input type="number" id="hPrice" placeholder="Kaç TL?">
+                    </div>
+                    <button onclick="addHarcama()" class="w-full bg-emerald-600 p-3 rounded-xl font-bold">HARCAMA EKLE</button>
+                    ${hHtml}`;
+                tempStorage.items = data.items || [];
+            }
+
+            document.getElementById('modulePage').classList.add('active');
+        }
+
+        function toggleHour(btn, h) {
+            btn.classList.toggle('selected');
+            if(tempStorage.hours.includes(h)) tempStorage.hours = tempStorage.hours.filter(i => i !== h);
+            else tempStorage.hours.push(h);
+        }
+
+        function addSuLog() {
+            const time = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+            tempStorage.logs.push({ time: time });
+            openModule('su'); // Arayüzü tazele
+        }
+
+        function addHarcama() {
+            const note = document.getElementById('hNote').value;
+            const price = document.getElementById('hPrice').value;
+            const time = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+            if(note && price) {
+                tempStorage.items.push({ note, price, time });
+                openModule('harcama');
+            }
+        }
+
+        function saveCurrentModule() {
+            const date = dateInput.value;
+            const allData = JSON.parse(localStorage.getItem('life_data') || '{}');
+            if(!allData[date]) allData[date] = {};
+            
+            if(activeId === 'sessizlik') allData[date][activeId] = { hours: tempStorage.hours };
+            if(activeId === 'su') allData[date][activeId] = { logs: tempStorage.logs };
+            if(activeId === 'harcama') allData[date][activeId] = { items: tempStorage.items, score: 10 };
+            if(activeId === 'kilo') allData[date][activeId] = { val: document.getElementById('kiloInput').value, score: 10 };
+
+            localStorage.setItem('life_data', JSON.stringify(allData));
+            closePage();
+            init();
+        }
+
+        function renderKiloAnalysis() {
+            setTimeout(() => {
+                const ctx = document.getElementById('kiloChart').getContext('2d');
+                const allData = JSON.parse(localStorage.getItem('life_data') || '{}');
+                const labels = Object.keys(allData).slice(-7);
+                const values = labels.map(d => allData[d]?.kilo?.val || null);
+                
+                new Chart(ctx, {
+                    type: 'line',
+                    data: { labels, datasets: [{ label: 'Kilo Değişimi', data: values, borderColor: '#32d74b', tension: 0.4 }] },
+                    options: { plugins: { legend: { display: false } }, scales: { y: { grid: { color: '#2c2c2e' } } } }
+                });
+            }, 100);
+        }
+
+        function getData(id) {
+            const date = dateInput.value;
+            const allData = JSON.parse(localStorage.getItem('life_data') || '{}');
+            return allData[date]?.[id] || null;
+        }
+
+        function closePage() { document.getElementById('modulePage').classList.remove('active'); }
+        dateInput.onchange = init;
+        init();
+    </script>
+</body>
+</html>
